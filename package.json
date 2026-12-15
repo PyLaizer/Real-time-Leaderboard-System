@@ -4,6 +4,7 @@
   "description": "Real-Time Competitive Coding Quiz Leaderboard Backend (NestJS, PostgreSQL, Prisma, Redis, Socket.IO)",
   "private": true,
   "license": "UNLICENSED",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "build": "nest build",
     "format": "prettier --write --no-error-on-unmatched-pattern \"src/**/*.ts\" \"test/**/*.ts\"",
