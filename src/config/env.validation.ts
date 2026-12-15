@@ -5,8 +5,10 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
+  MinLength,
   validateSync,
 } from 'class-validator';
 
@@ -50,6 +52,22 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   REDIS_PASSWORD?: string;
+
+  @IsString()
+  @MinLength(32)
+  JWT_ACCESS_SECRET: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^\d+[smhd]$/)
+  JWT_ACCESS_EXPIRES_IN = '15m';
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  JWT_REFRESH_EXPIRES_DAYS = 7;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
