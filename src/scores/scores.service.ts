@@ -3,9 +3,11 @@ import { Prisma } from '@prisma/client';
 import {
   ATOMIC_LEADERBOARD_INCR_LUA,
   buildLeaderboardKeys,
+  buildSingleLeaderboardKey,
   computeTieBreakerFraction,
 } from '../common/leaderboard-score.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.service';
 import { ScoreHistoryQueryDto } from './dto/score-history-query.dto';
 import { AttemptResultDto, PaginatedScoreHistoryDto } from './dto/score-response.dto';
@@ -20,6 +22,7 @@ export class ScoresService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
+    private readonly realtimeService: RealtimeService,
   ) {}
 
   async submitQuizAttempt(
@@ -145,13 +148,26 @@ export class ScoresService {
       });
 
     if (scoreDelta > 0) {
-      await this.syncLeaderboard(
+      const { synced, previousGlobalRank, previousTopicRank } = await this.syncLeaderboard(
         userId,
         quiz.topic.slug,
         scoreDelta,
         submission.submittedAt,
         submission.id,
       );
+
+      if (synced) {
+        void this.realtimeService.publishScoreUpdate({
+          userId,
+          topicSlug: quiz.topic.slug,
+          quizSlug: quiz.slug,
+          score,
+          scoreDelta,
+          submittedAt: submission.submittedAt,
+          previousGlobalRank,
+          previousTopicRank,
+        });
+      }
     }
 
     return {
@@ -232,12 +248,18 @@ export class ScoresService {
     scoreDelta: number,
     submittedAt: Date,
     submissionId: string,
-  ): Promise<void> {
+  ): Promise<{
+    synced: boolean;
+    previousGlobalRank: number | null;
+    previousTopicRank: number | null;
+  }> {
     const tieFraction = computeTieBreakerFraction(submittedAt);
     const keys = buildLeaderboardKeys(topicSlug, submittedAt);
 
     try {
       const pipeline = this.redis.getClient().pipeline();
+      pipeline.zrevrank(buildSingleLeaderboardKey('all_time', submittedAt), userId);
+      pipeline.zrevrank(buildSingleLeaderboardKey('all_time', submittedAt, topicSlug), userId);
 
       for (const entry of keys) {
         pipeline.eval(
@@ -256,20 +278,42 @@ export class ScoresService {
         this.logger.error(
           `Redis leaderboard pipeline returned null for submission=${submissionId} user=${userId}`,
         );
-        return;
+        return { synced: false, previousGlobalRank: null, previousTopicRank: null };
       }
 
-      const failedCommands = results.filter(([error]) => error !== null);
+      const previousGlobalRank = this.extractOneBasedRank(results, 0);
+      const previousTopicRank = this.extractOneBasedRank(results, 1);
+
+      const evalResults = results.slice(2);
+      const failedCommands = evalResults.filter(([error]) => error !== null);
       if (failedCommands.length > 0) {
         this.logger.error(
           `Redis leaderboard sync had ${failedCommands.length}/${keys.length} command errors for submission=${submissionId} user=${userId}`,
         );
+        return { synced: false, previousGlobalRank, previousTopicRank };
       }
+
+      return { synced: true, previousGlobalRank, previousTopicRank };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.logger.error(
         `Failed to sync leaderboard in Redis for submission=${submissionId} user=${userId}: ${message}`,
       );
+      return { synced: false, previousGlobalRank: null, previousTopicRank: null };
     }
+  }
+
+  private extractOneBasedRank(
+    results: [Error | null, unknown][] | null,
+    index: number,
+  ): number | null {
+    if (!results || !results[index]) {
+      return null;
+    }
+    const [error, value] = results[index];
+    if (error || typeof value !== 'number') {
+      return null;
+    }
+    return value + 1;
   }
 }

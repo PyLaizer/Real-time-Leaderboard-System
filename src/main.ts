@@ -1,9 +1,10 @@
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe, WebSocketAdapter } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { NodeEnv } from './config/env.validation';
+import { RedisIoAdapter } from './realtime/redis-io.adapter';
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
@@ -20,6 +21,11 @@ async function bootstrap(): Promise<void> {
     origin: corsOrigin,
     credentials: true,
   });
+
+  const redisIoAdapter = new RedisIoAdapter(app, configService);
+  await redisIoAdapter.connectToRedis();
+  // IoAdapter narrows bindMessageHandlers' parameter under strictFunctionTypes
+  app.useWebSocketAdapter(redisIoAdapter as unknown as WebSocketAdapter);
 
   app.useGlobalPipes(
     new ValidationPipe({

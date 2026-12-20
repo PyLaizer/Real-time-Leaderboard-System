@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { Difficulty } from '@prisma/client';
 import { ATOMIC_LEADERBOARD_INCR_LUA } from '../common/leaderboard-score.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { RedisService } from '../redis/redis.service';
 import { ScoresService } from './scores.service';
 
@@ -18,8 +19,10 @@ describe('ScoresService', () => {
   const transactionMock = jest.fn();
 
   const pipelineEvalMock = jest.fn();
+  const pipelineZrevrankMock = jest.fn();
   const pipelineExecMock = jest.fn();
   const pipelineFactoryMock = jest.fn();
+  const publishScoreUpdateMock = jest.fn();
 
   const userId = '550e8400-e29b-41d4-a716-446655440099';
   const q1Id = '550e8400-e29b-41d4-a716-446655440001';
@@ -54,8 +57,10 @@ describe('ScoresService', () => {
 
     pipelineFactoryMock.mockReturnValue({
       eval: pipelineEvalMock,
+      zrevrank: pipelineZrevrankMock,
       exec: pipelineExecMock,
     });
+    publishScoreUpdateMock.mockResolvedValue(undefined);
 
     executeRawMock.mockResolvedValue(1);
 
@@ -104,6 +109,12 @@ describe('ScoresService', () => {
             }),
           },
         },
+        {
+          provide: RealtimeService,
+          useValue: {
+            publishScoreUpdate: publishScoreUpdateMock,
+          },
+        },
       ],
     }).compile();
 
@@ -119,9 +130,11 @@ describe('ScoresService', () => {
         id: 'sub-1',
         submittedAt,
       });
-      pipelineExecMock.mockResolvedValueOnce(
-        Array.from({ length: 8 }, () => [null, '220.5'] as [null, string]),
-      );
+      pipelineExecMock.mockResolvedValueOnce([
+        [null, null],
+        [null, null],
+        ...Array.from({ length: 8 }, () => [null, '220.5'] as [null, string]),
+      ]);
 
       // 2/2 correct -> baseScore = 200; completionTimeMs = 50_000 / 100_000 -> speedBonus = round(200 * 0.2 * 0.5) = 20 -> total = 220
       const result = await service.submitQuizAttempt(userId, 'big-o-and-trees', {
@@ -150,6 +163,7 @@ describe('ScoresService', () => {
 
       expect(executeRawMock).toHaveBeenCalledTimes(1);
       expect(pipelineFactoryMock).toHaveBeenCalledTimes(1);
+      expect(pipelineZrevrankMock).toHaveBeenCalledTimes(2);
       expect(pipelineEvalMock).toHaveBeenCalledTimes(8);
       expect(pipelineEvalMock).toHaveBeenCalledWith(
         ATOMIC_LEADERBOARD_INCR_LUA,
@@ -170,6 +184,16 @@ describe('ScoresService', () => {
         String(90 * 86_400),
       );
       expect(pipelineExecMock).toHaveBeenCalledTimes(1);
+      expect(publishScoreUpdateMock).toHaveBeenCalledWith({
+        userId,
+        topicSlug: 'algorithms',
+        quizSlug: 'big-o-and-trees',
+        score: 220,
+        scoreDelta: 220,
+        submittedAt,
+        previousGlobalRank: null,
+        previousTopicRank: null,
+      });
     });
 
     it('records scoreDelta = 0 and skips Redis sync on a lower-scoring retake', async () => {
@@ -196,6 +220,7 @@ describe('ScoresService', () => {
       expect(result.isNewPersonalBest).toBe(false);
       expect(pipelineFactoryMock).not.toHaveBeenCalled();
       expect(pipelineEvalMock).not.toHaveBeenCalled();
+      expect(publishScoreUpdateMock).not.toHaveBeenCalled();
     });
 
     it('syncs only the positive score delta to Redis on a higher-scoring retake', async () => {
@@ -206,9 +231,11 @@ describe('ScoresService', () => {
         id: 'sub-3',
         submittedAt,
       });
-      pipelineExecMock.mockResolvedValueOnce(
-        Array.from({ length: 8 }, () => [null, '230.5'] as [null, string]),
-      );
+      pipelineExecMock.mockResolvedValueOnce([
+        [null, 3],
+        [null, 1],
+        ...Array.from({ length: 8 }, () => [null, '230.5'] as [null, string]),
+      ]);
 
       // 2/2 correct -> baseScore = 200; completionTimeMs = 25_000 -> speedBonus = round(200 * 0.2 * 0.75) = 30 -> score = 230, delta = 30
       const result = await service.submitQuizAttempt(userId, 'big-o-and-trees', {
@@ -233,6 +260,16 @@ describe('ScoresService', () => {
         expect.any(String),
         '0',
       );
+      expect(publishScoreUpdateMock).toHaveBeenCalledWith({
+        userId,
+        topicSlug: 'algorithms',
+        quizSlug: 'big-o-and-trees',
+        score: 230,
+        scoreDelta: 30,
+        submittedAt,
+        previousGlobalRank: 4,
+        previousTopicRank: 2,
+      });
     });
 
     it('throws BadRequestException when answers contain duplicate questionId', async () => {
@@ -300,6 +337,7 @@ describe('ScoresService', () => {
       expect(loggerErrorSpy).toHaveBeenCalledWith(
         expect.stringContaining('Failed to sync leaderboard in Redis'),
       );
+      expect(publishScoreUpdateMock).not.toHaveBeenCalled();
 
       loggerErrorSpy.mockRestore();
     });
