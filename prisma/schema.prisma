@@ -12,6 +12,12 @@ enum Role {
   ADMIN
 }
 
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   username     String   @unique @db.VarChar(32)
@@ -23,6 +29,7 @@ model User {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   refreshTokens RefreshToken[]
+  submissions   ScoreSubmission[]
 
   @@map("users")
 }
@@ -40,4 +47,83 @@ model RefreshToken {
   @@index([userId])
   @@index([expiresAt])
   @@map("refresh_tokens")
+}
+
+model Topic {
+  id          String   @id @default(uuid()) @db.Uuid
+  slug        String   @unique @db.VarChar(64)
+  name        String   @db.VarChar(80)
+  description String?  @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  quizzes     Quiz[]
+  submissions ScoreSubmission[]
+
+  @@map("topics")
+}
+
+model Quiz {
+  id               String     @id @default(uuid()) @db.Uuid
+  topicId          String     @map("topic_id") @db.Uuid
+  slug             String     @unique @db.VarChar(96)
+  title            String     @db.VarChar(120)
+  description      String?    @db.VarChar(1000)
+  difficulty       Difficulty @default(MEDIUM)
+  timeLimitSeconds Int        @map("time_limit_seconds")
+  isPublished      Boolean    @default(true) @map("is_published")
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
+
+  topic       Topic             @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  questions   Question[]
+  submissions ScoreSubmission[]
+
+  @@index([topicId, isPublished])
+  @@index([difficulty])
+  @@map("quizzes")
+}
+
+model Question {
+  id                 String   @id @default(uuid()) @db.Uuid
+  quizId             String   @map("quiz_id") @db.Uuid
+  prompt             String
+  codeSnippet        String?  @map("code_snippet")
+  options            String[]
+  correctOptionIndex Int      @map("correct_option_index")
+  points             Int      @default(100)
+  orderIndex         Int      @map("order_index")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, orderIndex])
+  @@index([quizId])
+  @@map("questions")
+}
+
+model ScoreSubmission {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  quizId           String   @map("quiz_id") @db.Uuid
+  topicId          String   @map("topic_id") @db.Uuid
+  score            Int
+  baseScore        Int      @map("base_score")
+  speedBonus       Int      @map("speed_bonus")
+  scoreDelta       Int      @map("score_delta")
+  correctCount     Int      @map("correct_count")
+  totalQuestions   Int      @map("total_questions")
+  completionTimeMs Int      @map("completion_time_ms")
+  submittedAt      DateTime @default(now()) @map("submitted_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz  Quiz  @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Restrict)
+
+  @@index([userId, quizId, score])
+  @@index([userId, submittedAt])
+  @@index([topicId, submittedAt])
+  @@index([submittedAt])
+  @@map("score_submissions")
 }
