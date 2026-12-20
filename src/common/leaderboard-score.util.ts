@@ -1,8 +1,16 @@
-export type LeaderboardPeriod = 'all_time' | 'daily' | 'weekly' | 'monthly';
+export const LEADERBOARD_PERIODS = ['all_time', 'daily', 'weekly', 'monthly'] as const;
+
+export type LeaderboardPeriod = (typeof LEADERBOARD_PERIODS)[number];
 
 export interface LeaderboardKeyDescriptor {
   key: string;
   ttlSeconds: number | null;
+}
+
+export interface ParsedZRangeEntry {
+  userId: string;
+  compositeScore: number;
+  score: number;
 }
 
 const SECONDS_PER_DAY = 86_400;
@@ -110,4 +118,61 @@ export function computeTieBreakerFraction(submittedAt: Date): number {
  */
 export function extractIntegerScore(compositeScore: number): number {
   return Math.floor(compositeScore);
+}
+
+/**
+ * Builds a single Redis leaderboard key for the requested period, reference date, and optional topic.
+ */
+export function buildSingleLeaderboardKey(
+  period: LeaderboardPeriod,
+  referenceDate: Date,
+  topicSlug?: string,
+): string {
+  const prefix = topicSlug ? `topic:${topicSlug}` : 'global';
+
+  switch (period) {
+    case 'all_time':
+      return `leaderboard:${prefix}:all_time`;
+    case 'daily':
+      return `leaderboard:${prefix}:daily:${formatDateKey(referenceDate)}`;
+    case 'weekly':
+      return `leaderboard:${prefix}:weekly:${formatIsoWeekKey(referenceDate)}`;
+    case 'monthly':
+      return `leaderboard:${prefix}:monthly:${formatMonthKey(referenceDate)}`;
+  }
+}
+
+/**
+ * Parses a flat alternating array returned by Redis `ZREVRANGE ... WITHSCORES`
+ * into typed entries with both composite and integer scores.
+ */
+export function parseZRangeWithScores(raw: string[]): ParsedZRangeEntry[] {
+  const entries: ParsedZRangeEntry[] = [];
+
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const userId = raw[i];
+    const compositeScore = Number(raw[i + 1]);
+    entries.push({
+      userId,
+      compositeScore,
+      score: extractIntegerScore(compositeScore),
+    });
+  }
+
+  return entries;
+}
+
+/**
+ * Computes the 1-based top percentile (0..100, rounded to 2 decimal places).
+ * Rank 1 of N returns 100; totalPlayers <= 0 returns 0.
+ */
+export function computePercentile(rank: number, totalPlayers: number): number {
+  if (totalPlayers <= 0) {
+    return 0;
+  }
+  if (totalPlayers === 1) {
+    return 100;
+  }
+  const rawPercentile = Math.round(((totalPlayers - rank + 1) / totalPlayers) * 10000) / 100;
+  return Math.min(100, Math.max(0, rawPercentile));
 }

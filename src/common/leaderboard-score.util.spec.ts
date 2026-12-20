@@ -1,6 +1,8 @@
 import {
   ATOMIC_LEADERBOARD_INCR_LUA,
   buildLeaderboardKeys,
+  buildSingleLeaderboardKey,
+  computePercentile,
   computeTieBreakerFraction,
   EPOCH_END_SEC,
   EPOCH_START_SEC,
@@ -8,6 +10,7 @@ import {
   formatDateKey,
   formatIsoWeekKey,
   formatMonthKey,
+  parseZRangeWithScores,
 } from './leaderboard-score.util';
 
 describe('leaderboard-score.util', () => {
@@ -103,6 +106,68 @@ describe('leaderboard-score.util', () => {
       expect(ATOMIC_LEADERBOARD_INCR_LUA).toContain("redis.call('ZSCORE'");
       expect(ATOMIC_LEADERBOARD_INCR_LUA).toContain("redis.call('ZADD'");
       expect(ATOMIC_LEADERBOARD_INCR_LUA).toContain("redis.call('EXPIRE'");
+    });
+  });
+
+  describe('buildSingleLeaderboardKey', () => {
+    const refDate = new Date('2026-06-15T14:30:00Z');
+
+    it('builds global keys for all periods', () => {
+      expect(buildSingleLeaderboardKey('all_time', refDate)).toBe('leaderboard:global:all_time');
+      expect(buildSingleLeaderboardKey('daily', refDate)).toBe(
+        'leaderboard:global:daily:2026-06-15',
+      );
+      expect(buildSingleLeaderboardKey('weekly', refDate)).toBe(
+        'leaderboard:global:weekly:2026-W25',
+      );
+      expect(buildSingleLeaderboardKey('monthly', refDate)).toBe(
+        'leaderboard:global:monthly:2026-06',
+      );
+    });
+
+    it('builds topic-scoped keys for all periods', () => {
+      expect(buildSingleLeaderboardKey('all_time', refDate, 'sql')).toBe(
+        'leaderboard:topic:sql:all_time',
+      );
+      expect(buildSingleLeaderboardKey('daily', refDate, 'sql')).toBe(
+        'leaderboard:topic:sql:daily:2026-06-15',
+      );
+      expect(buildSingleLeaderboardKey('weekly', refDate, 'sql')).toBe(
+        'leaderboard:topic:sql:weekly:2026-W25',
+      );
+      expect(buildSingleLeaderboardKey('monthly', refDate, 'sql')).toBe(
+        'leaderboard:topic:sql:monthly:2026-06',
+      );
+    });
+  });
+
+  describe('parseZRangeWithScores', () => {
+    it('parses flat alternating member/score array into typed entries', () => {
+      const parsed = parseZRangeWithScores(['u1', '345.987654', 'u2', '200.123456']);
+
+      expect(parsed).toEqual([
+        { userId: 'u1', compositeScore: 345.987654, score: 345 },
+        { userId: 'u2', compositeScore: 200.123456, score: 200 },
+      ]);
+    });
+
+    it('returns empty array for empty input', () => {
+      expect(parseZRangeWithScores([])).toEqual([]);
+    });
+  });
+
+  describe('computePercentile', () => {
+    it('returns 0 when totalPlayers <= 0 and 100 when totalPlayers === 1', () => {
+      expect(computePercentile(1, 0)).toBe(0);
+      expect(computePercentile(1, -5)).toBe(0);
+      expect(computePercentile(1, 1)).toBe(100);
+    });
+
+    it('computes rounded 2-decimal percentile for multi-player boards', () => {
+      expect(computePercentile(1, 10)).toBe(100);
+      expect(computePercentile(5, 10)).toBe(60);
+      expect(computePercentile(10, 10)).toBe(10);
+      expect(computePercentile(2, 3)).toBe(66.67);
     });
   });
 });
