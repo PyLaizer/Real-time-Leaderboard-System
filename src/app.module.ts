@@ -6,6 +6,7 @@ import { HealthModule } from './health/health.module';
 import { LeaderboardsModule } from './leaderboards/leaderboards.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { QuizzesModule } from './quizzes/quizzes.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 import { ScoresModule } from './scores/scores.module';
 import { UsersModule } from './users/users.module';
@@ -24,6 +25,7 @@ import { UsersModule } from './users/users.module';
     QuizzesModule,
     ScoresModule,
     LeaderboardsModule,
+    RealtimeModule,
   ],
 })
 export class AppModule {}
