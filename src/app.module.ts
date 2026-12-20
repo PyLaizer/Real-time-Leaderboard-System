@@ -8,6 +8,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { QuizzesModule } from './quizzes/quizzes.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
+import { ReportsModule } from './reports/reports.module';
 import { ScoresModule } from './scores/scores.module';
 import { UsersModule } from './users/users.module';
 
@@ -26,6 +27,7 @@ import { UsersModule } from './users/users.module';
     ScoresModule,
     LeaderboardsModule,
     RealtimeModule,
+    ReportsModule,
   ],
 })
 export class AppModule {}
