@@ -2,7 +2,9 @@ import { Logger, ValidationPipe, WebSocketAdapter } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { NodeEnv } from './config/env.validation';
 import { RedisIoAdapter } from './realtime/redis-io.adapter';
 
@@ -17,6 +19,12 @@ async function bootstrap(): Promise<void> {
   const corsOrigin = configService.get<string>('CORS_ORIGIN', 'http://localhost:5173');
   const port = configService.get<number>('PORT', 3000);
 
+  app.use(
+    helmet({
+      contentSecurityPolicy: nodeEnv === NodeEnv.Production ? undefined : false,
+    }),
+  );
+
   app.enableCors({
     origin: corsOrigin,
     credentials: true,
@@ -26,6 +34,8 @@ async function bootstrap(): Promise<void> {
   await redisIoAdapter.connectToRedis();
   // IoAdapter narrows bindMessageHandlers' parameter under strictFunctionTypes
   app.useWebSocketAdapter(redisIoAdapter as unknown as WebSocketAdapter);
+
+  app.useGlobalFilters(new HttpExceptionFilter());
 
   app.useGlobalPipes(
     new ValidationPipe({
