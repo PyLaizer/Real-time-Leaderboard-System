@@ -1,4 +1,4 @@
-import { plainToInstance } from 'class-transformer';
+import { plainToInstance, Type } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
@@ -24,10 +24,11 @@ export class EnvironmentVariables {
   NODE_ENV: NodeEnv = NodeEnv.Development;
 
   @IsOptional()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(65535)
-  PORT = 3000;
+  PORT: number = 3000;
 
   @IsOptional()
   @IsString()
@@ -44,10 +45,11 @@ export class EnvironmentVariables {
   REDIS_HOST = 'localhost';
 
   @IsOptional()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(65535)
-  REDIS_PORT = 6379;
+  REDIS_PORT: number = 6379;
 
   @IsOptional()
   @IsString()
@@ -64,10 +66,11 @@ export class EnvironmentVariables {
   JWT_ACCESS_EXPIRES_IN = '15m';
 
   @IsOptional()
+  @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(90)
-  JWT_REFRESH_EXPIRES_DAYS = 7;
+  JWT_REFRESH_EXPIRES_DAYS: number = 7;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
